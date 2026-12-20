@@ -297,8 +297,30 @@ class Bool(Query):
         for q in self.must_not:
             negations.append(q)
 
-        if self.should and self._min_should_match:
-            negations.append(Bool(must_not=self.should[:]))
+        if self.should:
+            min_should_match = self._min_should_match
+            if not isinstance(min_should_match, int) or min_should_match < 0:
+                # Percentages, negative numbers and other non-integer
+                # values cannot be negated exactly, mirroring __and__.
+                raise ValueError(
+                    "Can only invert queries with positive integer values "
+                    "for minimum_should_match"
+                )
+            if min_should_match == 1:
+                negations.append(Bool(must_not=self.should[:]))
+            elif min_should_match > len(self.should):
+                # The should clauses can never satisfy the minimum, so
+                # their negation matches everything.
+                negations.append(MatchAll())
+            elif min_should_match > 1:
+                # "At least N of the should clauses" negates to "at
+                # least len(should) - N + 1 of the negated clauses".
+                negations.append(
+                    Bool(
+                        should=[~q for q in self.should],
+                        minimum_should_match=len(self.should) - min_should_match + 1,
+                    )
+                )
 
         if len(negations) == 1:
             return negations[0]
