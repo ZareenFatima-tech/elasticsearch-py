@@ -368,6 +368,47 @@ def test_bool_query_gets_inverted_internally() -> None:
     )
 
 
+def test_invert_bool_with_minimum_should_match() -> None:
+    qt1, qt2, qt3 = query.Match(f=1), query.Match(f=2), query.Match(f=3)
+
+    # "at least 2 of 3" negates to "at least 2 of the negated clauses",
+    # not to "none of them"
+    q = query.Bool(should=[qt1, qt2, qt3], minimum_should_match=2)
+    assert ~q == query.Bool(
+        should=[
+            query.Bool(must_not=[qt1]),
+            query.Bool(must_not=[qt2]),
+            query.Bool(must_not=[qt3]),
+        ],
+        minimum_should_match=2,
+    )
+
+    # "all 3" negates to "at least 1 of the negated clauses"
+    q = query.Bool(should=[qt1, qt2, qt3], minimum_should_match=3)
+    assert ~q == query.Bool(
+        should=[
+            query.Bool(must_not=[qt1]),
+            query.Bool(must_not=[qt2]),
+            query.Bool(must_not=[qt3]),
+        ],
+        minimum_should_match=1,
+    )
+
+    # "at least 1" keeps the existing must_not form
+    q = query.Bool(should=[qt1, qt2, qt3], minimum_should_match=1)
+    assert ~q == query.Bool(must_not=[qt1, qt2, qt3])
+
+    # a minimum above the number of clauses can never match
+    q = query.Bool(should=[qt1, qt2], minimum_should_match=3)
+    assert ~q == query.MatchAll()
+
+    # percentage and negative values cannot be negated exactly
+    for minimum_should_match in ("50%", -1):
+        q = query.Bool(should=[qt1, qt2], minimum_should_match=minimum_should_match)
+        with raises(ValueError):
+            ~q
+
+
 def test_match_all_or_something_is_match_all() -> None:
     q1 = query.MatchAll()
     q2 = query.Match(f=42)
